@@ -1,0 +1,92 @@
+# Сборка Adelier для Mac (Apple Silicon) и публикация релиза на этой витрине.
+#
+# Как работает: код берётся из закрытого swedproject/ad-app (токен только на чтение,
+# секрет AD_APP_READ_TOKEN), собирается на Mac-сервере GitHub, подписывается ключом
+# обновлений Tauri (секреты TAURI_SIGNING_PRIVATE_KEY и ..._PASSWORD) и выкладывается
+# релизом «Adelier X.Y.Z»: .dmg для установки, архив и latest.json для кнопки «Обновить».
+#
+# Запуск — только вручную: Actions → «Сборка Adelier» → Run workflow.
+# Номер версии берётся из app/package.json в ad-app; для нового релиза его надо поднять.
+name: Сборка Adelier
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Ветка или коммит ad-app"
+        default: main
+        required: true
+
+permissions:
+  contents: write # создать релиз и выложить файлы на этой витрине
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    name: macOS (Apple Silicon)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Код из ad-app
+        uses: actions/checkout@v4
+        with:
+          repository: swedproject/ad-app
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.AD_APP_READ_TOKEN }}
+          path: src
+
+      - name: pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: src/pnpm-lock.yaml
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Кэш Rust (следующие сборки быстрее)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/app/src-tauri -> target
+
+      - name: Зависимости
+        working-directory: src
+        run: pnpm install --frozen-lockfile
+
+      - name: Тесты ядра и проверка типов
+        working-directory: src
+        run: |
+          pnpm test
+          pnpm --filter @ad-app/core typecheck
+          pnpm --filter @ad-app/app typecheck
+
+      - name: Сборка, подпись, релиз
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          ADELIER_BUILD: ${{ github.run_number }}
+        with:
+          projectPath: src/app
+          tauriScript: pnpm tauri
+          args: --target aarch64-apple-darwin
+          tagName: v__VERSION__
+          releaseName: Adelier __VERSION__
+          releaseBody: |
+            Сборка ${{ github.run_number }} из ad-app (${{ inputs.ref }}).
+            Первая установка: Adelier_*.dmg → перетащить Adelier в «Программы».
+            Дальше программа обновляется сама: «Доступна версия…» → «Обновить».
+          releaseDraft: false
+          prerelease: false
