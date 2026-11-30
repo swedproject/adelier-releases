@@ -16,6 +16,13 @@ on:
         description: "Ветка или коммит ad-app"
         default: main
         required: true
+      runner:
+        description: "Машина сборки: обычно Apple Silicon; Intel — если Mac-серверов на Apple Silicon нет (сборка всё равно для Apple Silicon)"
+        type: choice
+        default: macos-latest
+        options:
+          - macos-latest
+          - macos-15-intel
 
 permissions:
   contents: write # создать релиз и выложить файлы на этой витрине
@@ -27,7 +34,7 @@ concurrency:
 jobs:
   mac:
     name: macOS (Apple Silicon)
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 60
     steps:
       - name: Код из ad-app
@@ -59,6 +66,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/app/src-tauri -> target
+          key: ${{ inputs.runner || 'macos-latest' }}
 
       - name: Зависимости
         working-directory: src
@@ -71,7 +79,9 @@ jobs:
           pnpm --filter @ad-app/core typecheck
           pnpm --filter @ad-app/app typecheck
 
+      # На Intel релиз сначала черновиком: обновление его не видит, пока проверки ниже не пройдут.
       - name: Сборка, подпись, релиз
+        id: tauri
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -88,5 +98,29 @@ jobs:
             Сборка ${{ github.run_number }} из ad-app (${{ inputs.ref }}).
             Первая установка: Adelier_*.dmg → перетащить Adelier в «Программы».
             Дальше программа обновляется сама: «Доступна версия…» → «Обновить».
-          releaseDraft: false
+          releaseDraft: ${{ inputs.runner == 'macos-15-intel' }}
           prerelease: false
+
+      - name: Проверка — программа для Apple Silicon (arm64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=$(ls -d src/app/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app | head -1)
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          lipo -archs "$app/Contents/MacOS/$exe"
+          lipo -verify_arch arm64 "$app/Contents/MacOS/$exe"
+
+      - name: Проверка latest.json и публикация черновика (только Intel)
+        if: inputs.runner == 'macos-15-intel'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.tauri.outputs.releaseId }}
+        run: |
+          set -euo pipefail
+          asset=$(gh api "repos/${{ github.repository }}/releases/$RELEASE_ID/assets" --jq '.[] | select(.name=="latest.json") | .id')
+          gh api -H "Accept: application/octet-stream" "repos/${{ github.repository }}/releases/assets/$asset" > latest.json
+          cat latest.json
+          jq -e '.platforms["darwin-aarch64"].url and .platforms["darwin-aarch64"].signature' latest.json > /dev/null
+          gh api -X PATCH "repos/${{ github.repository }}/releases/$RELEASE_ID" -F draft=false -F make_latest=true > /dev/null
+          echo "Релиз опубликован"
