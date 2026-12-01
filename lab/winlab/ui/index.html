@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8">
+<style>
+body{font:14px sans-serif;margin:0;height:100vh;background:#f4f3ef}
+.bar{padding:10px;display:flex;gap:8px}
+.panel{position:absolute;width:320px;background:#fff;border:1px solid #bbb;border-radius:8px;box-shadow:0 6px 20px #0003}
+.panel header{padding:6px 10px;background:#eee;border-radius:8px 8px 0 0;cursor:move;display:flex;justify-content:space-between}
+.panel div{padding:10px}
+</style>
+<div class="bar">
+  <button id="a">1. Связанное окно (window.open)</button>
+  <button id="b">2. Панель внутри окна</button>
+  <button id="c">Как сейчас: отдельное окно</button>
+</div>
+<p id="out" style="padding:0 10px"></p>
+<div style="padding:0 10px;color:#555;max-width:760px">
+<p><b>Проба окон для Adelier.</b> Нажми каждую кнопку 3–5 раз и смотри, как быстро появляются окна.</p>
+<p>1 — настоящее окно Mac, которое рисует это окно. 2 — панель внутри этого окна (двигается за заголовок). 3 — как сейчас в Adelier, для сравнения.</p>
+<p>В «Мониторинге системы» (вкладка «Память», поиск <code>tauri</code> или <code>Окна</code>) после кнопки 1 новых строк быть не должно, после кнопки 3 — по строке на окно.</p>
+</div>
+<script>
+const log = (m) => { document.getElementById("out").textContent = m; window.__TAURI__.core.invoke("log", { msg: m }); };
+const card = (doc, name) => {
+  doc.title = "Карточка " + name;
+  doc.body.style.font = "14px sans-serif";
+  doc.body.innerHTML = "<h3>Карточка: " + name + "</h3><p>Нарисовано главным окном.</p><button>Кнопка</button>";
+  doc.querySelector("button").onclick = () => log("щелчок в связанном окне дошёл до главного: " + name);
+};
+let k = 0;
+document.getElementById("a").onclick = () => {
+  const t = performance.now();
+  const w = window.open("about:blank", "_blank", "width=420,height=320");
+  if (!w) return log("window.open вернул null — связанное окно не получилось");
+  const n = ++k;
+  const draw = () => { card(w.document, "элемент " + n); log("связанное окно " + n + ": " + Math.round(performance.now() - t) + " мс"); };
+  if (w.document && w.document.body) draw(); else w.addEventListener("load", draw);
+};
+let z = 0, p = 0;
+document.getElementById("b").onclick = () => {
+  const t = performance.now();
+  const el = document.createElement("section");
+  el.className = "panel"; el.style.left = 40 + (p % 8) * 30 + "px"; el.style.top = 80 + (p % 8) * 30 + "px"; el.style.zIndex = ++z;
+  el.innerHTML = "<header><b>Карточка " + (++p) + "</b><span style='cursor:pointer'>✕</span></header><div>Панель внутри главного окна.</div>";
+  el.querySelector("span").onclick = () => el.remove();
+  const h = el.querySelector("header");
+  h.onpointerdown = (e) => { el.style.zIndex = ++z; const dx = e.clientX - el.offsetLeft, dy = e.clientY - el.offsetTop;
+    const mv = (ev) => { el.style.left = ev.clientX - dx + "px"; el.style.top = ev.clientY - dy + "px"; };
+    window.addEventListener("pointermove", mv); window.addEventListener("pointerup", () => window.removeEventListener("pointermove", mv), { once: true }); };
+  document.body.appendChild(el);
+  requestAnimationFrame(() => log("панель " + p + ": " + Math.round(performance.now() - t) + " мс"));
+};
+document.getElementById("c").onclick = () => { log("отдельное окно: создаётся…"); window.__TAURI__.core.invoke("separate"); };
+</script>
