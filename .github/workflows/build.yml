@@ -17,12 +17,12 @@ on:
         default: main
         required: true
       runner:
-        description: "Машина сборки: обычно Apple Silicon; Intel — если Mac-серверов на Apple Silicon нет (сборка всё равно для Apple Silicon)"
+        description: "Машина сборки: обычно Intel — сборка всё равно для Apple Silicon (Евгений, 2026-12-01: Apple Silicon-машины GitHub даёт не всегда); Apple Silicon — контрольные сборки, перед первой проходкой — обязательно"
         type: choice
-        default: macos-latest
+        default: macos-15-intel
         options:
-          - macos-latest
           - macos-15-intel
+          - macos-latest
 
 permissions:
   contents: write # создать релиз и выложить файлы на этой витрине
@@ -34,7 +34,7 @@ concurrency:
 jobs:
   mac:
     name: macOS (Apple Silicon)
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 60
     steps:
       - name: Код из ad-app
@@ -66,7 +66,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src/app/src-tauri -> target
-          key: ${{ inputs.runner || 'macos-latest' }}
+          key: ${{ inputs.runner || 'macos-15-intel' }}
 
       - name: Зависимости
         working-directory: src
