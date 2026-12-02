@@ -1,0 +1,20 @@
+# Проверка: какие машины GitHub сейчас выдаёт этой витрине (пустые задачи, ничего не собирают).
+name: Проверка машин
+on:
+  workflow_dispatch:
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: uname -a
+  mac14:
+    runs-on: macos-14
+    timeout-minutes: 5
+    steps:
+      - run: uname -a; sw_vers
+  mac15intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 5
+    steps:
+      - run: uname -a; sw_vers
