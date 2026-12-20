@@ -27,8 +27,10 @@ on:
 permissions:
   contents: write # создать релиз и выложить файлы на этой витрине
 
+# Очередь «build» застряла на стороне GitHub (2026-12-21: два прогона висели «not queued yet», отменить нельзя) —
+# новое имя той же очереди: по-прежнему одна сборка за раз.
 concurrency:
-  group: build
+  group: build-mac
   cancel-in-progress: false
 
 jobs:
